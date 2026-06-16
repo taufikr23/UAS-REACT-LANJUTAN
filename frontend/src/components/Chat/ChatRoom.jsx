@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 
 const ChatRoom = ({
   consultationId,
-  doctorId,
+  doctorId, // ← TERIMA DOCTOR_ID LANGSUNG
   doctorName,
   patientName,
   doctorPhoto,
@@ -31,14 +31,26 @@ const ChatRoom = ({
   const [otherProfile, setOtherProfile] = useState(null);
   const messagesEndRef = useRef(null);
 
+  // PERBAIKAN: Extract consultationId dengan benar
   const consultationIdValue = consultationId?.id || consultationId;
 
+  // PERBAIKAN: Tentukan receiverId dengan benar
   let receiverId = null;
   if (user?.role === "pasien") {
-    receiverId = consultationId?.doctor_id;
+    // Prioritas: gunakan doctorId yang dikirim dari props
+    receiverId = doctorId || consultationId?.doctor_id;
   } else if (user?.role === "dokter") {
     receiverId = consultationId?.user_id;
   }
+
+  // Debug log untuk memastikan receiverId ada
+  console.log("ChatRoom Debug:", {
+    userRole: user?.role,
+    consultationIdValue,
+    doctorId,
+    receiverId,
+    consultationIdObject: consultationId,
+  });
 
   // Ambil foto profil
   useEffect(() => {
@@ -47,17 +59,19 @@ const ChatRoom = ({
 
   const fetchProfiles = async () => {
     try {
-      // Ambil profil user sendiri
       const myProfileRes = await api.get("/profiles/me");
       setMyProfile(myProfileRes.data.data);
       console.log("My profile:", myProfileRes.data.data);
 
-      // Ambil profil lawan bicara
       if (receiverId) {
-        const { data: allProfiles } = await api.get("/profiles");
-        const other = allProfiles.data.find((p) => p.id === receiverId);
-        setOtherProfile(other);
-        console.log("Other profile:", other);
+        try {
+          const { data: allProfiles } = await api.get("/profiles");
+          const other = allProfiles.data.find((p) => p.id === receiverId);
+          setOtherProfile(other);
+          console.log("Other profile:", other);
+        } catch (err) {
+          console.error("Error fetching other profile:", err);
+        }
       }
     } catch (err) {
       console.error("Error fetching profiles:", err);
@@ -109,8 +123,17 @@ const ChatRoom = ({
   const sendMessage = async (e) => {
     e.preventDefault();
     if (!newMessage.trim()) return;
+
+    // PERBAIKAN: Validasi receiverId yang lebih baik
     if (!receiverId) {
-      alert("Tidak dapat mengirim pesan: penerima tidak diketahui");
+      console.error("Send message error: receiverId is null", {
+        userRole: user?.role,
+        doctorId,
+        consultationId,
+      });
+      alert(
+        "❌ Tidak dapat mengirim pesan: penerima tidak diketahui. Silakan tutup dan buka kembali chat.",
+      );
       return;
     }
 
@@ -254,7 +277,6 @@ const ChatRoom = ({
         ? doctorName
         : patientName;
 
-    // Cek resep
     let isPrescription = false;
     let prescriptionData = null;
     try {
@@ -265,7 +287,6 @@ const ChatRoom = ({
       }
     } catch (e) {}
 
-    // RESEP OBAT
     if (isPrescription) {
       if (user?.role === "pasien") {
         return (
@@ -383,7 +404,6 @@ const ChatRoom = ({
       }
     }
 
-    // DIAGNOSIS
     const isDiagnosis = msg.message.includes("DIAGNOSIS DOKTER");
     if (isDiagnosis && !isMyMessage) {
       return (
@@ -421,12 +441,10 @@ const ChatRoom = ({
       );
     }
 
-    // PESAN BIASA
     return (
       <div
         className={`flex ${isMyMessage ? "justify-end" : "justify-start"} gap-2 mb-3`}
       >
-        {/* // Di dalam renderMessage, untuk avatar lawan bicara (dokter untuk pasien) */}
         {!isMyMessage && user?.role === "pasien" && (
           <img
             src={doctorPhoto || getAvatarUrl(doctorName || "D", "7c3aed")}
@@ -437,7 +455,6 @@ const ChatRoom = ({
             }}
           />
         )}
-        {/* // Untuk avatar lawan bicara (pasien untuk dokter) */}
         {!isMyMessage && user?.role === "dokter" && (
           <img
             src={patientPhoto || getAvatarUrl(patientName || "P", "0891b2")}
@@ -501,7 +518,6 @@ const ChatRoom = ({
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl h-[700px] flex flex-col overflow-hidden">
-        {/* Header */}
         <div className="flex justify-between items-center p-4 border-b bg-gradient-to-r from-cyan-600 to-teal-600 text-white">
           <div className="flex items-center gap-3">
             <img
@@ -546,7 +562,6 @@ const ChatRoom = ({
           </div>
         </div>
 
-        {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 bg-gray-100">
           {loading ? (
             <div className="text-center py-10">
@@ -562,7 +577,6 @@ const ChatRoom = ({
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Form Diagnosis */}
         {user?.role === "dokter" && showDiagnosisForm && (
           <div className="p-4 border-t bg-purple-50 max-h-80 overflow-y-auto">
             <h4 className="font-bold text-purple-700 mb-3">
@@ -626,7 +640,6 @@ const ChatRoom = ({
           </div>
         )}
 
-        {/* Input */}
         <form
           onSubmit={sendMessage}
           className="p-4 border-t bg-white flex gap-2"

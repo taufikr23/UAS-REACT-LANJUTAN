@@ -11,6 +11,7 @@ import { AuthProvider } from "./contexts/AuthContext";
 import { useAuth } from "./hooks/useAuth";
 import Navbar from "./components/Layout/Navbar";
 import Footer from "./components/Layout/Footer";
+import LandingPage from "./pages/LandingPage";
 
 // Lazy load pages
 const Login = lazy(() => import("./pages/Login"));
@@ -68,32 +69,25 @@ function AppContent() {
 
   if (loading) return <LoadingSpinner />;
 
+  // Cek apakah di halaman landing page (root) atau auth page
+  const isAuthPage =
+    location.pathname === "/" ||
+    location.pathname === "/login" ||
+    location.pathname === "/register";
+
   return (
     <div className="flex flex-col min-h-screen">
-      <Navbar />
+      {/* Navbar hanya tampil jika bukan landing page, login, atau register */}
+      {!isAuthPage && <Navbar />}
       <main className="flex-grow">
         <Suspense fallback={<LoadingSpinner />}>
           <Routes>
+            {/* Landing Page - Public */}
+            <Route path="/" element={<LandingPage />} />
+
             {/* Auth routes */}
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
-
-            <Route
-              path="/"
-              element={
-                user ? (
-                  user.role === "admin" ? (
-                    <Navigate to="/admin/dashboard" replace />
-                  ) : user.role === "dokter" ? (
-                    <Navigate to="/doctor/dashboard" replace />
-                  ) : (
-                    <Navigate to="/patient/dashboard" replace />
-                  )
-                ) : (
-                  <Navigate to="/login" replace />
-                )
-              }
-            />
 
             {/* Admin Routes */}
             <Route
@@ -206,10 +200,14 @@ function AppContent() {
                 </ProtectedRoute>
               }
             />
+
+            {/* Fallback route */}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
       </main>
-      <Footer />
+      {/* Footer hanya tampil jika bukan landing page, login, atau register */}
+      {!isAuthPage && <Footer />}
     </div>
   );
 }

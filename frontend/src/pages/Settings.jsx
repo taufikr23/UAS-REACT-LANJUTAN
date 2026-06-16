@@ -35,7 +35,7 @@ const Toast = ({ toast, onClose }) => {
     if (toast.isLoading) {
       return (
         <svg
-          className="w-5 h-5 text-green-600 animate-spin"
+          className="w-5 h-5 text-emerald-600 animate-spin"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -60,7 +60,7 @@ const Toast = ({ toast, onClose }) => {
       case "success":
         return (
           <svg
-            className="w-5 h-5 text-green-600"
+            className="w-5 h-5 text-emerald-600"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -175,8 +175,14 @@ const Settings = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [activityLogs, setActivityLogs] = useState([]);
-  const [activeTab, setActiveTab] = useState("profile");
+
+  const [activeTab, setActiveTab] = useState(() => {
+    return user?.role === "dokter" ? "doctor" : "profile";
+  });
+
   const [toasts, setToasts] = useState([]);
+  const [userPhoto, setUserPhoto] = useState("");
+  const [doctorPhoto, setDoctorPhoto] = useState("");
 
   const showToast = (message, type = "success") => {
     const id = Date.now();
@@ -205,7 +211,6 @@ const Settings = () => {
     );
   };
 
-  // Form edit profil
   const [formData, setFormData] = useState({
     nama: "",
     nomor_telepon: "",
@@ -214,16 +219,14 @@ const Settings = () => {
     email_notifikasi: true,
   });
 
-  // Form edit dokter (HANYA untuk role dokter)
   const [doctorForm, setDoctorForm] = useState({
     nama_dokter: "",
     spesialis: "",
     biaya_konsultasi: "",
     jadwal_praktik: "",
-    foto: "",
+    foto_url: "",
   });
 
-  // Form ganti password
   const [passwordData, setPasswordData] = useState({
     current_password: "",
     new_password: "",
@@ -233,31 +236,29 @@ const Settings = () => {
   const [passwordSuccess, setPasswordSuccess] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
 
-  // Hapus akun
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     fetchProfile();
-    // Hanya fetch data dokter jika role-nya adalah dokter
-    if (user?.role === "dokter") {
-      fetchDoctorData();
-    } else {
-      setLoading(false);
-    }
+    fetchDoctorData();
     fetchActivityLogs();
-  }, [user?.role]);
+  }, []);
 
   const fetchProfile = async () => {
     try {
       const res = await api.get("/profiles/me");
       setProfile(res.data.data);
+
+      const userFoto = res.data.data.foto_url || "";
+      setUserPhoto(userFoto);
+
       setFormData({
         nama: res.data.data.nama || "",
         nomor_telepon: res.data.data.nomor_telepon || "",
         alamat: res.data.data.alamat || "",
-        foto_url: res.data.data.foto_url || "",
+        foto_url: userFoto,
         email_notifikasi: res.data.data.email_notifikasi !== false,
       });
     } catch (err) {
@@ -266,30 +267,48 @@ const Settings = () => {
   };
 
   const fetchDoctorData = async () => {
-    // Pastikan hanya dokter yang bisa mengakses
     if (user?.role !== "dokter") {
-      console.log("Bukan dokter, tidak bisa fetch data dokter");
+      setLoading(false);
       return;
     }
 
     try {
+      console.log("🔄 Fetching doctor data for user:", user.id);
       const doctorsRes = await api.get("/doctors");
+      console.log("📋 All doctors response:", doctorsRes.data);
+
       const doctor = doctorsRes.data.data?.find((d) => d.user_id === user.id);
+      console.log("👨‍⚕️ Found doctor:", doctor);
 
       if (doctor) {
         setDoctorData(doctor);
+
+        const doctorFoto = doctor.foto_url || "";
+        setDoctorPhoto(doctorFoto);
+
         setDoctorForm({
           nama_dokter: doctor.nama_dokter || "",
           spesialis: doctor.spesialis || "",
           biaya_konsultasi: doctor.biaya_konsultasi || "",
           jadwal_praktik: doctor.jadwal_praktik || "",
-          foto: doctor.foto || "",
+          foto_url: doctorFoto,
         });
+        console.log("📸 Doctor photo URL:", doctorFoto);
+        console.log("👤 User photo URL:", userPhoto);
       } else {
+        console.log("⚠️ Doctor not found, setting default form");
         setDoctorData(null);
+        setDoctorPhoto("");
+        setDoctorForm({
+          nama_dokter: user?.nama || "",
+          spesialis: "",
+          biaya_konsultasi: "",
+          jadwal_praktik: "",
+          foto_url: "",
+        });
       }
     } catch (err) {
-      console.error("Error fetching doctor data:", err);
+      console.error("❌ Error fetching doctor data:", err);
       setDoctorData(null);
     } finally {
       setLoading(false);
@@ -309,10 +328,19 @@ const Settings = () => {
     const value =
       e.target.type === "checkbox" ? e.target.checked : e.target.value;
     setFormData({ ...formData, [e.target.name]: value });
+
+    if (e.target.name === "foto_url") {
+      setUserPhoto(value);
+    }
   };
 
   const handleDoctorChange = (e) => {
-    setDoctorForm({ ...doctorForm, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setDoctorForm({ ...doctorForm, [name]: value });
+
+    if (name === "foto_url") {
+      setDoctorPhoto(value);
+    }
   };
 
   const handlePasswordChange = (e) => {
@@ -327,7 +355,8 @@ const Settings = () => {
     try {
       await api.put("/profiles/me", formData);
       updateLoadingToast(toastId, "✅ Profil berhasil diperbarui!", "success");
-      fetchProfile();
+      await fetchProfile();
+
       const updatedUser = {
         ...user,
         nama: formData.nama,
@@ -345,19 +374,8 @@ const Settings = () => {
 
   const saveDoctorProfile = async (e) => {
     e.preventDefault();
-
-    // PENTING: Pastikan hanya dokter yang bisa menyimpan profil dokter
-    if (user?.role !== "dokter") {
-      showToast(
-        "❌ Anda tidak memiliki akses untuk mengubah profil dokter",
-        "error",
-      );
-      return;
-    }
-
     setSaving(true);
 
-    // Validasi
     if (!doctorForm.nama_dokter.trim()) {
       showToast("❌ Nama dokter harus diisi", "error");
       setSaving(false);
@@ -387,34 +405,64 @@ const Settings = () => {
     try {
       let doctor = doctorData;
 
-      if (!doctor) {
+      if (!doctor || !doctor.id) {
+        console.log("🔄 Fetching latest doctor data...");
         const doctorsRes = await api.get("/doctors");
         doctor = doctorsRes.data.data?.find((d) => d.user_id === user.id);
+        if (doctor) {
+          setDoctorData(doctor);
+          console.log("✅ Found doctor:", doctor);
+        }
       }
 
-      if (!doctor || !doctor.id) {
-        throw new Error("Data dokter tidak ditemukan");
-      }
-
-      const updateData = {
+      const doctorPayload = {
         nama_dokter: doctorForm.nama_dokter,
         spesialis: doctorForm.spesialis,
         biaya_konsultasi: parseFloat(doctorForm.biaya_konsultasi),
         jadwal_praktik: doctorForm.jadwal_praktik,
-        foto: doctorForm.foto || null,
+        foto_url: doctorForm.foto_url || null,
       };
 
-      await api.put(`/doctors/${doctor.id}`, updateData);
+      console.log("📤 Doctor payload:", doctorPayload);
+      console.log("👤 User photo (separate):", userPhoto);
 
-      updateLoadingToast(
-        toastId,
-        "✅ Profil dokter berhasil diperbarui!",
-        "success",
-      );
+      if (!doctor || !doctor.id) {
+        console.log("📝 Creating new doctor profile...");
 
-      await fetchDoctorData();
+        const createData = {
+          user_id: user.id,
+          ...doctorPayload,
+        };
+
+        console.log("📤 Create data:", createData);
+        const createResponse = await api.post("/doctors", createData);
+        console.log("✅ Create response:", createResponse.data);
+
+        updateLoadingToast(
+          toastId,
+          "✅ Profil dokter berhasil dibuat!",
+          "success",
+        );
+        await fetchDoctorData();
+      } else {
+        console.log("📝 Updating doctor with ID:", doctor.id);
+        console.log("📸 New doctor photo (from form):", doctorForm.foto_url);
+
+        console.log("📤 Update data:", doctorPayload);
+        const response = await api.put(`/doctors/${doctor.id}`, doctorPayload);
+        console.log("✅ Update response:", response.data);
+
+        updateLoadingToast(
+          toastId,
+          "✅ Profil dokter berhasil diperbarui!",
+          "success",
+        );
+        await fetchDoctorData();
+      }
     } catch (err) {
-      console.error("Error saving doctor profile:", err);
+      console.error("❌ Error saving doctor profile:", err);
+      console.error("❌ Error response:", err.response);
+      console.error("❌ Error data:", err.response?.data);
 
       let errorMessage = "❌ Gagal memperbarui profil dokter";
 
@@ -527,39 +575,18 @@ const Settings = () => {
     });
   };
 
-  // Cek role user
-  const isAdmin = user?.role === "admin";
   const isDoctor = user?.role === "dokter";
-  const isPatient = user?.role === "pasien";
-
-  // Redirect atau blokir akses jika role tidak sesuai
-  // Admin tidak boleh mengakses fitur dokter
-  if (isAdmin && activeTab === "doctor") {
-    setActiveTab("profile");
-  }
-
-  const getPageTitle = () => {
-    if (isAdmin) return "🛡️ Pengaturan Admin";
-    if (isDoctor) return "👨‍⚕️ Pengaturan Profil Dokter";
-    return "⚙️ Pengaturan Akun Pasien";
-  };
-
-  const getPageSubtitle = () => {
-    if (isAdmin) return "Kelola pengaturan akun administrator";
-    if (isDoctor) return "Kelola informasi profil dokter Anda";
-    return "Kelola informasi dan keamanan akun Anda";
-  };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-green-50 via-emerald-50 to-teal-50 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600"></div>
+      <div className="min-h-screen bg-gradient-to-b from-slate-50 via-emerald-50/30 to-teal-50/30 flex items-center justify-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-emerald-600"></div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 via-emerald-50 to-teal-50 py-12">
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-emerald-50/30 to-teal-50/30 py-8">
       <ToastContainer
         toasts={toasts}
         removeToast={(id) =>
@@ -571,170 +598,131 @@ const Settings = () => {
         {/* Header */}
         <div className="text-center mb-8">
           <div className="flex justify-center mb-3">
-            <div
-              className={`w-16 h-16 rounded-2xl flex items-center justify-center shadow-lg ${
-                isAdmin
-                  ? "bg-gradient-to-r from-purple-500 to-indigo-600"
-                  : isDoctor
-                    ? "bg-gradient-to-r from-green-500 to-emerald-600"
-                    : "bg-gradient-to-r from-blue-500 to-cyan-600"
-              }`}
-            >
-              {isAdmin ? (
-                <svg
-                  className="w-8 h-8 text-white"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
-                  />
-                </svg>
-              ) : isDoctor ? (
-                <svg
-                  className="w-8 h-8 text-white"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                  />
-                </svg>
-              ) : (
-                <svg
-                  className="w-8 h-8 text-white"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                  />
-                </svg>
-              )}
+            <div className="w-16 h-16 bg-gradient-to-br from-emerald-500 to-teal-500 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-200">
+              <svg
+                className="w-8 h-8 text-white"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+                />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+              </svg>
             </div>
           </div>
-          <h1 className="text-3xl font-bold text-gray-800 mb-2">
-            {getPageTitle()}
+          <h1 className="text-3xl font-extrabold text-gray-800 mb-2">
+            {isDoctor ? "👨‍⚕️ Pengaturan Profil Dokter" : "⚙️ Pengaturan Akun"}
           </h1>
-          <p className="text-gray-500">{getPageSubtitle()}</p>
+          <p className="text-gray-500">
+            {isDoctor
+              ? "Kelola informasi profil dokter Anda (foto profil dokter terpisah dari foto akun)"
+              : "Kelola informasi dan keamanan akun Anda"}
+          </p>
         </div>
 
-        {/* Tabs - Admin hanya melihat tab yang sesuai */}
-        <div className="flex gap-2 border-b border-gray-200 mb-6 flex-wrap overflow-x-auto pb-2">
-          {/* Tab Profil - SEMUA ROLE bisa lihat */}
-          <button
-            onClick={() => setActiveTab("profile")}
-            className={`px-5 py-2.5 font-medium rounded-t-xl transition-all ${activeTab === "profile" ? "bg-gradient-to-r from-green-500 to-emerald-600 text-white shadow-md" : "text-gray-500 hover:text-green-600 hover:bg-green-50"}`}
-          >
-            👤 Profil Saya
-          </button>
-
-          {/* Tab Profil Dokter - HANYA UNTUK ROLE DOKTER, ADMIN TIDAK BISA LIHAT */}
+        {/* Tabs - Lebih elegan */}
+        <div className="flex flex-wrap gap-2 border-b border-gray-200 mb-8 pb-1">
+          {!isDoctor && (
+            <button
+              onClick={() => setActiveTab("profile")}
+              className={`px-6 py-2.5 font-semibold rounded-t-xl transition-all ${
+                activeTab === "profile"
+                  ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-200"
+                  : "text-gray-500 hover:text-emerald-600 hover:bg-emerald-50"
+              }`}
+            >
+              👤 Profil Saya
+            </button>
+          )}
           {isDoctor && (
             <button
               onClick={() => setActiveTab("doctor")}
-              className={`px-5 py-2.5 font-medium rounded-t-xl transition-all ${activeTab === "doctor" ? "bg-gradient-to-r from-green-500 to-emerald-600 text-white shadow-md" : "text-gray-500 hover:text-green-600 hover:bg-green-50"}`}
+              className={`px-6 py-2.5 font-semibold rounded-t-xl transition-all ${
+                activeTab === "doctor"
+                  ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-200"
+                  : "text-gray-500 hover:text-emerald-600 hover:bg-emerald-50"
+              }`}
             >
               🩺 Profil Dokter
             </button>
           )}
-
-          {/* Tab Keamanan - SEMUA ROLE bisa lihat */}
           <button
             onClick={() => setActiveTab("security")}
-            className={`px-5 py-2.5 font-medium rounded-t-xl transition-all ${activeTab === "security" ? "bg-gradient-to-r from-green-500 to-emerald-600 text-white shadow-md" : "text-gray-500 hover:text-green-600 hover:bg-green-50"}`}
+            className={`px-6 py-2.5 font-semibold rounded-t-xl transition-all ${
+              activeTab === "security"
+                ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-200"
+                : "text-gray-500 hover:text-emerald-600 hover:bg-emerald-50"
+            }`}
           >
             🔒 Keamanan
           </button>
-
-          {/* Tab Riwayat Aktivitas - SEMUA ROLE bisa lihat */}
           <button
             onClick={() => setActiveTab("activity")}
-            className={`px-5 py-2.5 font-medium rounded-t-xl transition-all ${activeTab === "activity" ? "bg-gradient-to-r from-green-500 to-emerald-600 text-white shadow-md" : "text-gray-500 hover:text-green-600 hover:bg-green-50"}`}
+            className={`px-6 py-2.5 font-semibold rounded-t-xl transition-all ${
+              activeTab === "activity"
+                ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-200"
+                : "text-gray-500 hover:text-emerald-600 hover:bg-emerald-50"
+            }`}
           >
             📜 Riwayat Aktivitas
           </button>
-
-          {/* Tab Hapus Akun - SEMUA ROLE bisa lihat */}
           <button
             onClick={() => setActiveTab("danger")}
-            className={`px-5 py-2.5 font-medium rounded-t-xl transition-all ${activeTab === "danger" ? "bg-gradient-to-r from-rose-500 to-rose-600 text-white shadow-md" : "text-rose-500 hover:text-rose-700 hover:bg-rose-50"}`}
+            className={`px-6 py-2.5 font-semibold rounded-t-xl transition-all ${
+              activeTab === "danger"
+                ? "bg-gradient-to-r from-rose-500 to-rose-600 text-white shadow-md shadow-rose-200"
+                : "text-rose-500 hover:text-rose-600 hover:bg-rose-50"
+            }`}
           >
             ⚠️ Hapus Akun
           </button>
         </div>
 
-        {/* Tab Profil - SEMUA ROLE */}
-        {activeTab === "profile" && (
+        {/* Tab Profil Diri - PASIEN / USER */}
+        {!isDoctor && activeTab === "profile" && (
           <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6">
             <div className="flex items-center gap-5 mb-6 pb-4 border-b border-gray-100">
               <div className="relative">
-                {formData.foto_url ? (
+                {userPhoto ? (
                   <img
-                    src={formData.foto_url}
+                    src={userPhoto}
                     alt="Profile"
-                    className="w-24 h-24 rounded-full object-cover border-4 border-green-500 shadow-lg"
+                    className="w-24 h-24 rounded-full object-cover border-4 border-emerald-500 shadow-lg"
                     onError={(e) => {
                       e.target.onerror = null;
                       e.target.src = `https://ui-avatars.com/api/?background=0d9488&color=fff&name=${formData.nama || user?.nama || "U"}&length=2&bold=true`;
                     }}
                   />
                 ) : (
-                  <div className="w-24 h-24 bg-gradient-to-r from-green-500 to-emerald-600 rounded-full flex items-center justify-center text-white text-4xl font-bold shadow-lg">
+                  <div className="w-24 h-24 bg-gradient-to-br from-emerald-500 to-teal-500 rounded-full flex items-center justify-center text-white text-4xl font-bold shadow-lg">
                     {formData.nama?.charAt(0).toUpperCase() ||
                       user?.nama?.charAt(0).toUpperCase() ||
                       "U"}
                   </div>
                 )}
-                <div className="absolute -bottom-1 -right-1 w-6 h-6 bg-green-500 rounded-full border-2 border-white"></div>
+                <div className="absolute -bottom-1 -right-1 w-6 h-6 bg-emerald-500 rounded-full border-2 border-white"></div>
               </div>
               <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <h2 className="text-2xl font-bold text-gray-800">
-                    {formData.nama || user?.nama}
-                  </h2>
-                  {/* Badge role - tampilkan sesuai role */}
-                  {isAdmin && (
-                    <span className="px-2 py-1 bg-purple-100 text-purple-700 text-xs font-semibold rounded-full">
-                      Administrator
-                    </span>
-                  )}
-                  {isDoctor && (
-                    <span className="px-2 py-1 bg-green-100 text-green-700 text-xs font-semibold rounded-full">
-                      Dokter
-                    </span>
-                  )}
-                  {isPatient && (
-                    <span className="px-2 py-1 bg-blue-100 text-blue-700 text-xs font-semibold rounded-full">
-                      Pasien
-                    </span>
-                  )}
-                </div>
+                <h2 className="text-2xl font-bold text-gray-800">
+                  {formData.nama || user?.nama}
+                </h2>
                 <p className="text-gray-500 text-sm">{user?.email}</p>
                 <p className="text-xs text-gray-400 mt-1">
                   🗓️ Terdaftar sejak: {formatDate(profile?.created_at)}
                 </p>
               </div>
             </div>
-            <form onSubmit={saveProfile} className="space-y-5">
+            <form onSubmit={saveProfile} className="space-y-4">
               <div>
                 <label className="block text-gray-700 font-semibold mb-2">
                   Nama Lengkap
@@ -744,7 +732,7 @@ const Settings = () => {
                   name="nama"
                   value={formData.nama}
                   onChange={handleProfileChange}
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                 />
               </div>
               <div>
@@ -756,7 +744,7 @@ const Settings = () => {
                   name="nomor_telepon"
                   value={formData.nomor_telepon}
                   onChange={handleProfileChange}
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                 />
               </div>
               <div>
@@ -768,12 +756,12 @@ const Settings = () => {
                   value={formData.alamat}
                   onChange={handleProfileChange}
                   rows="2"
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                 />
               </div>
               <div>
                 <label className="block text-gray-700 font-semibold mb-2">
-                  Foto Profil (URL)
+                  Foto Profil Akun (URL)
                 </label>
                 <input
                   type="text"
@@ -781,8 +769,11 @@ const Settings = () => {
                   value={formData.foto_url}
                   onChange={handleProfileChange}
                   placeholder="https://example.com/foto.jpg"
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                 />
+                <p className="text-xs text-gray-400 mt-1">
+                  Foto ini akan tampil sebagai foto akun Anda secara umum
+                </p>
               </div>
               <div className="flex items-center gap-3 py-2">
                 <input
@@ -790,7 +781,7 @@ const Settings = () => {
                   name="email_notifikasi"
                   checked={formData.email_notifikasi}
                   onChange={handleProfileChange}
-                  className="w-5 h-5 text-green-600 rounded border-gray-300 focus:ring-green-500"
+                  className="w-5 h-5 text-emerald-600 rounded border-gray-300 focus:ring-emerald-500"
                 />
                 <label className="text-gray-700">
                   📧 Aktifkan notifikasi email
@@ -798,7 +789,7 @@ const Settings = () => {
               </div>
               <button
                 type="submit"
-                className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-6 py-3 rounded-xl transition font-semibold shadow-md hover:shadow-lg"
+                className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white px-6 py-3 rounded-xl transition font-semibold shadow-md shadow-emerald-200 hover:shadow-lg"
               >
                 💾 Simpan Perubahan
               </button>
@@ -806,115 +797,160 @@ const Settings = () => {
           </div>
         )}
 
-        {/* Tab Profil Dokter - HANYA untuk role DOKTER, ADMIN TIDAK BISA AKSES */}
+        {/* Tab Profil Dokter - DOKTER */}
         {isDoctor && activeTab === "doctor" && (
           <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6">
             <div className="flex items-center gap-5 mb-6 pb-4 border-b border-gray-100">
               <div className="relative">
-                {doctorForm.foto ? (
+                {doctorPhoto ? (
                   <img
-                    src={doctorForm.foto}
+                    src={doctorPhoto}
                     alt="Doctor"
-                    className="w-24 h-24 rounded-full object-cover border-4 border-green-500 shadow-lg"
+                    className="w-24 h-24 rounded-full object-cover border-4 border-emerald-500 shadow-lg"
                     onError={(e) => {
                       e.target.onerror = null;
                       e.target.src = `https://ui-avatars.com/api/?background=0d9488&color=fff&name=${doctorForm.nama_dokter || "D"}&length=2&bold=true`;
                     }}
                   />
                 ) : (
-                  <div className="w-24 h-24 bg-gradient-to-r from-green-500 to-emerald-600 rounded-full flex items-center justify-center text-white text-5xl shadow-lg">
-                    👨‍⚕️
+                  <div className="w-24 h-24 bg-gradient-to-br from-emerald-500 to-teal-500 rounded-full flex items-center justify-center text-white text-5xl shadow-lg">
+                    {doctorForm.nama_dokter?.charAt(0) || "👨‍⚕️"}
                   </div>
                 )}
-                <div className="absolute -bottom-1 -right-1 w-6 h-6 bg-green-500 rounded-full border-2 border-white"></div>
+                <div className="absolute -bottom-1 -right-1 w-6 h-6 bg-emerald-500 rounded-full border-2 border-white"></div>
               </div>
               <div>
                 <h2 className="text-2xl font-bold text-gray-800">
                   {doctorForm.nama_dokter || "Dokter"}
                 </h2>
-                <p className="text-green-600 font-medium">
+                <p className="text-emerald-600 font-medium">
                   {doctorForm.spesialis || "Belum diisi"}
                 </p>
-                {doctorData && (
+                {doctorData && doctorData.id && (
                   <p className="text-xs text-gray-400 mt-1">
                     ID Dokter: {doctorData.id}
                   </p>
                 )}
+                <p className="text-xs text-blue-500 mt-1">
+                  📸 Foto ini khusus untuk profil dokter (terpisah dari foto
+                  akun)
+                </p>
+                <p className="text-xs text-emerald-600 mt-1 font-bold">
+                  ✅ Sumber foto: Tabel DOCTORS (bukan dari user)
+                </p>
               </div>
             </div>
-            <form onSubmit={saveDoctorProfile} className="space-y-5">
+
+            <form onSubmit={saveDoctorProfile} className="space-y-4">
               <div>
                 <label className="block text-gray-700 font-semibold mb-2">
-                  Nama Dokter
+                  Nama Dokter *
                 </label>
                 <input
                   type="text"
                   name="nama_dokter"
                   value={doctorForm.nama_dokter}
                   onChange={handleDoctorChange}
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  placeholder="Masukkan nama lengkap dokter"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                   required
                 />
               </div>
+
               <div>
                 <label className="block text-gray-700 font-semibold mb-2">
-                  Spesialis
+                  Spesialis *
                 </label>
-                <input
-                  type="text"
+                <select
                   name="spesialis"
                   value={doctorForm.spesialis}
                   onChange={handleDoctorChange}
-                  placeholder="Contoh: Dokter Umum, Spesialis Jantung"
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                   required
-                />
+                >
+                  <option value="">Pilih Spesialis</option>
+                  <option value="Dokter Umum">🏥 Dokter Umum</option>
+                  <option value="Spesialis Anak">👶 Spesialis Anak</option>
+                  <option value="Spesialis Jantung">
+                    ❤️ Spesialis Jantung
+                  </option>
+                  <option value="Spesialis Kulit">🧴 Spesialis Kulit</option>
+                  <option value="Spesialis Mata">👁️ Spesialis Mata</option>
+                  <option value="Spesialis Gigi">🦷 Spesialis Gigi</option>
+                  <option value="Spesialis Kandungan">
+                    🤰 Spesialis Kandungan
+                  </option>
+                  <option value="Spesialis Saraf">🧠 Spesialis Saraf</option>
+                  <option value="Spesialis Paru">🫁 Spesialis Paru</option>
+                  <option value="Spesialis Jiwa">🧘 Spesialis Jiwa</option>
+                </select>
               </div>
+
               <div>
                 <label className="block text-gray-700 font-semibold mb-2">
-                  Biaya Konsultasi (Rp)
+                  Biaya Konsultasi (Rp) *
                 </label>
                 <input
                   type="number"
                   name="biaya_konsultasi"
                   value={doctorForm.biaya_konsultasi}
                   onChange={handleDoctorChange}
-                  placeholder="100000"
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  placeholder="Contoh: 150000"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                   required
+                  min="0"
+                  step="5000"
                 />
               </div>
+
               <div>
                 <label className="block text-gray-700 font-semibold mb-2">
-                  Jadwal Praktik
+                  Jadwal Praktik *
                 </label>
                 <input
                   type="text"
                   name="jadwal_praktik"
                   value={doctorForm.jadwal_praktik}
                   onChange={handleDoctorChange}
-                  placeholder="Senin-Jumat, 09:00-17:00"
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  placeholder="Contoh: Senin-Jumat, 09:00-17:00"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                   required
                 />
               </div>
+
               <div>
                 <label className="block text-gray-700 font-semibold mb-2">
-                  Foto Profil (URL)
+                  Foto Profil Dokter (URL) - Khusus Tampil di Chat
                 </label>
                 <input
                   type="text"
-                  name="foto"
-                  value={doctorForm.foto}
+                  name="foto_url"
+                  value={doctorForm.foto_url}
                   onChange={handleDoctorChange}
                   placeholder="https://example.com/foto-dokter.jpg"
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                 />
+                <p className="text-xs text-gray-400 mt-1">
+                  📌 Foto ini akan tampil saat pasien chat dengan Anda (terpisah
+                  dari foto akun pribadi)
+                </p>
+                <p className="text-xs text-emerald-600 mt-1 font-bold">
+                  ✅ Sumber foto: Tabel DOCTORS (bukan dari user)
+                </p>
+                {doctorForm.foto_url && (
+                  <div className="mt-2 p-2 bg-gray-50 rounded-lg">
+                    <p className="text-xs text-gray-500">Preview URL:</p>
+                    <p className="text-xs text-emerald-500 break-all">
+                      {doctorForm.foto_url}
+                    </p>
+                  </div>
+                )}
               </div>
+
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-6 py-3 rounded-xl transition font-semibold shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white px-6 py-3 rounded-xl transition font-semibold shadow-md shadow-emerald-200 hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? (
                   <>
@@ -945,16 +981,17 @@ const Settings = () => {
                 )}
               </button>
             </form>
+
             {!doctorData && (
               <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-xl text-yellow-700 text-sm text-center">
-                ⚠️ Data dokter belum ditemukan. Pastikan Anda sudah terdaftar
-                sebagai dokter.
+                ⚠️ Data dokter belum ditemukan. Isi form di atas untuk membuat
+                profil dokter.
               </div>
             )}
           </div>
         )}
 
-        {/* Tab Keamanan - SEMUA ROLE */}
+        {/* Tab Keamanan */}
         {activeTab === "security" && (
           <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6">
             <div className="flex items-center gap-3 mb-5">
@@ -963,7 +1000,7 @@ const Settings = () => {
               </div>
               <h2 className="text-xl font-bold text-gray-800">Ubah Password</h2>
             </div>
-            <form onSubmit={changePassword} className="space-y-5">
+            <form onSubmit={changePassword} className="space-y-4">
               <div>
                 <label className="block text-gray-700 font-semibold mb-2">
                   Password Saat Ini
@@ -973,7 +1010,7 @@ const Settings = () => {
                   name="current_password"
                   value={passwordData.current_password}
                   onChange={handlePasswordChange}
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                   required
                 />
               </div>
@@ -986,7 +1023,7 @@ const Settings = () => {
                   name="new_password"
                   value={passwordData.new_password}
                   onChange={handlePasswordChange}
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                   required
                 />
                 <p className="text-xs text-gray-400 mt-1">
@@ -1002,7 +1039,7 @@ const Settings = () => {
                   name="confirm_password"
                   value={passwordData.confirm_password}
                   onChange={handlePasswordChange}
-                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition"
+                  className="w-full border-2 border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
                   required
                 />
               </div>
@@ -1019,7 +1056,7 @@ const Settings = () => {
               <button
                 type="submit"
                 disabled={changingPassword}
-                className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-6 py-3 rounded-xl transition disabled:opacity-50 font-semibold shadow-md hover:shadow-lg"
+                className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white px-6 py-3 rounded-xl transition font-semibold shadow-md shadow-emerald-200 hover:shadow-lg disabled:opacity-50"
               >
                 {changingPassword ? "🔑 Memproses..." : "🔑 Ubah Password"}
               </button>
@@ -1027,7 +1064,7 @@ const Settings = () => {
           </div>
         )}
 
-        {/* Tab Riwayat Aktivitas - SEMUA ROLE */}
+        {/* Tab Riwayat Aktivitas */}
         {activeTab === "activity" && (
           <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6">
             <div className="flex items-center gap-3 mb-5">
@@ -1048,9 +1085,9 @@ const Settings = () => {
                 {activityLogs.map((log) => (
                   <div
                     key={log.id}
-                    className="flex items-start gap-3 p-3 border-b border-gray-100 hover:bg-green-50 rounded-lg transition"
+                    className="flex items-start gap-3 p-3 border-b border-gray-100 hover:bg-emerald-50 rounded-lg transition"
                   >
-                    <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>
+                    <div className="w-2 h-2 bg-emerald-500 rounded-full mt-2"></div>
                     <div className="flex-1">
                       <p className="text-gray-700 text-sm">{log.activity}</p>
                       <p className="text-xs text-gray-400 mt-1">
@@ -1064,7 +1101,7 @@ const Settings = () => {
           </div>
         )}
 
-        {/* Tab Hapus Akun - SEMUA ROLE */}
+        {/* Tab Hapus Akun */}
         {activeTab === "danger" && (
           <div className="bg-white rounded-2xl shadow-xl border border-rose-200 p-6">
             <div className="text-center">
